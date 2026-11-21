@@ -574,7 +574,7 @@ dependencies = [
 [[package]]
 name = "bevy_als"
 version = "0.1.0"
-source = "git+https://github.com/millionart/bevy_als.git?rev=f9fdd8a56cad4b9f411ac405c8e6bf33a07e0f0f#f9fdd8a56cad4b9f411ac405c8e6bf33a07e0f0f"
+source = "git+https://github.com/millionart/bevy_als.git?rev=cab09f0b806bf457fdcfa4a51a330c39a7c1e24b#cab09f0b806bf457fdcfa4a51a330c39a7c1e24b"
 dependencies = [
  "avian3d",
  "bevy",
