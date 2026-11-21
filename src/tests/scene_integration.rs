@@ -1,6 +1,17 @@
 use bevy::prelude::*;
 
 #[test]
+fn split_physics_schedule_order() {
+    let mut app = crate::test_support::headless_app(Default::default());
+    app.finish();
+    app.cleanup();
+    app.world_mut()
+        .schedule_scope(avian3d::prelude::PhysicsSchedule, |world, schedule| {
+            schedule.initialize(world).unwrap();
+        });
+}
+
+#[test]
 fn one_character_pose_per_frame_even_when_physics_skips_or_catches_up() {
     use bevy::time::TimeUpdateStrategy;
     use bevy_animation_graph::core::{
