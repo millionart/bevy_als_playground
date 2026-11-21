@@ -81,9 +81,15 @@ fn fixed_walk_jump_and_roll_match_at_30_60_and_120_display_frames() {
         }
         let steps = app.world_mut().remove_resource::<Track>().unwrap().steps;
         assert_eq!(steps.len(), 240);
-        assert!(steps.iter().any(|(p, air, _)| *air && p.y > 0.2), "jump was not executed at {hz} FPS");
-        assert!(steps.iter().any(|(_, _, roll)| *roll), "roll was not executed at {hz} FPS");
-        assert!(steps.last().unwrap().0.xz().length() > 1.0);
+        let takeoff = steps.iter().position(|(_, air, _)| *air).expect("jump takeoff");
+        let landing = steps[takeoff..].iter().position(|(_, air, _)| !air).expect("jump landing") + takeoff;
+        let apex = steps[takeoff..landing].iter().map(|(p, _, _)| p.y).fold(0.0_f32, f32::max);
+        let roll_start = steps.iter().position(|(_, _, rolling)| *rolling).expect("roll began");
+        let roll_end = steps[roll_start..].iter().position(|(_, _, rolling)| !rolling).expect("roll ended") + roll_start;
+        let roll_m = (steps[roll_end].0 - steps[roll_start].0).xz().length();
+        assert!(apex > 0.2 && roll_m > 0.1 && steps.last().unwrap().0.xz().length() > 1.0);
+        eprintln!("PLAYGROUND_MOVEMENT hz={hz} ticks={} takeoff={takeoff} landing={landing} apex_m={apex:.5} roll_ticks={} roll_m={roll_m:.5}",
+            steps.len(), roll_end - roll_start);
         if let Some(expected) = &reference {
             for (tick, ((p, air, roll), (origin, was_air, was_rolling))) in steps.iter().zip(expected).enumerate() {
                 assert_eq!((air, roll), (was_air, was_rolling), "{hz} FPS, tick {tick}");
