@@ -25,6 +25,30 @@ fn one_character_pose_per_frame_even_when_physics_skips_or_catches_up() {
 }
 
 #[test]
+fn display_interpolates_the_character_without_advancing_its_physics_position() {
+    use avian3d::prelude::Position;
+    use bevy::time::TimeUpdateStrategy;
+    use bevy_als::{AlsInputCommand, als::motion::AlsInputOverride};
+    use std::time::Duration;
+
+    let (mut app, actor, _) = crate::test_support::loaded_character_with_schedule(Default::default());
+    let tick = Duration::from_millis(16);
+    app.insert_resource(Time::<Fixed>::from_duration(tick))
+        .insert_resource(TimeUpdateStrategy::ManualDuration(tick));
+    app.world_mut().entity_mut(actor).insert(AlsInputOverride(AlsInputCommand { move_dir: Vec2::Y, ..default() }));
+    for _ in 0..30 { app.update(); }
+    let previous = app.world().get::<Position>(actor).unwrap().0;
+    app.update();
+    let current = app.world().get::<Position>(actor).unwrap().0;
+    assert!(current.distance(previous) > 0.005);
+    app.insert_resource(TimeUpdateStrategy::ManualDuration(tick / 2));
+    app.update();
+    assert_eq!(app.world().get::<Position>(actor).unwrap().0, current);
+    let displayed = app.world().get::<Transform>(actor).unwrap().translation;
+    assert!(displayed.distance(previous.lerp(current, 0.5)) < 0.001, "{previous:?} -> {displayed:?} -> {current:?}");
+}
+
+#[test]
 fn fixed_walk_jump_and_roll_match_at_30_60_and_120_display_frames() {
     use avian3d::prelude::Position;
     use bevy::time::TimeUpdateStrategy;
