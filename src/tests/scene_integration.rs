@@ -8,19 +8,39 @@ fn one_character_pose_per_frame_even_when_physics_skips_or_catches_up() {
     };
     use std::time::Duration;
 
-    let (mut app, _, avatar) = crate::test_support::loaded_character_with_schedule(Default::default());
-    let player = app.world().get::<AnimatedSceneInstance>(avatar).unwrap().player_entity();
-    let generation = |app: &App| app.world().get::<AnimationGraphPlayer>(player).unwrap()
-        .get_context_arena().unwrap().frame_index();
+    let (mut app, _, avatar) =
+        crate::test_support::loaded_character_with_schedule(Default::default());
+    let player = app
+        .world()
+        .get::<AnimatedSceneInstance>(avatar)
+        .unwrap()
+        .player_entity();
+    let generation = |app: &App| {
+        app.world()
+            .get::<AnimationGraphPlayer>(player)
+            .unwrap()
+            .get_context_arena()
+            .unwrap()
+            .frame_index()
+    };
     let step = Duration::from_millis(16);
     app.insert_resource(Time::<Fixed>::from_duration(step));
     for (frame_ms, physics_steps) in [(4, 0), (44, 3), (16, 1)] {
         let before = generation(&app);
         let fixed_time = app.world().resource::<Time<Fixed>>().elapsed();
-        app.insert_resource(TimeUpdateStrategy::ManualDuration(Duration::from_millis(frame_ms)));
+        app.insert_resource(TimeUpdateStrategy::ManualDuration(Duration::from_millis(
+            frame_ms,
+        )));
         app.update();
-        assert_eq!(app.world().resource::<Time<Fixed>>().elapsed() - fixed_time, step * physics_steps);
-        assert_eq!(generation(&app) - before, 1, "full poses in one {frame_ms} ms display frame");
+        assert_eq!(
+            app.world().resource::<Time<Fixed>>().elapsed() - fixed_time,
+            step * physics_steps
+        );
+        assert_eq!(
+            generation(&app) - before,
+            1,
+            "full poses in one {frame_ms} ms display frame"
+        );
     }
 }
 
@@ -31,12 +51,20 @@ fn display_interpolates_the_character_without_advancing_its_physics_position() {
     use bevy_als::{AlsInputCommand, als::motion::AlsInputOverride};
     use std::time::Duration;
 
-    let (mut app, actor, _) = crate::test_support::loaded_character_with_schedule(Default::default());
+    let (mut app, actor, _) =
+        crate::test_support::loaded_character_with_schedule(Default::default());
     let tick = Duration::from_millis(16);
     app.insert_resource(Time::<Fixed>::from_duration(tick))
         .insert_resource(TimeUpdateStrategy::ManualDuration(tick));
-    app.world_mut().entity_mut(actor).insert(AlsInputOverride(AlsInputCommand { move_dir: Vec2::Y, ..default() }));
-    for _ in 0..30 { app.update(); }
+    app.world_mut()
+        .entity_mut(actor)
+        .insert(AlsInputOverride(AlsInputCommand {
+            move_dir: Vec2::Y,
+            ..default()
+        }));
+    for _ in 0..30 {
+        app.update();
+    }
     let previous = app.world().get::<Position>(actor).unwrap().0;
     app.update();
     let current = app.world().get::<Position>(actor).unwrap().0;
@@ -45,55 +73,110 @@ fn display_interpolates_the_character_without_advancing_its_physics_position() {
     app.update();
     assert_eq!(app.world().get::<Position>(actor).unwrap().0, current);
     let displayed = app.world().get::<Transform>(actor).unwrap().translation;
-    assert!(displayed.distance(previous.lerp(current, 0.5)) < 0.001, "{previous:?} -> {displayed:?} -> {current:?}");
+    assert!(
+        displayed.distance(previous.lerp(current, 0.5)) < 0.001,
+        "{previous:?} -> {displayed:?} -> {current:?}"
+    );
 }
 
 #[test]
 fn fixed_walk_jump_and_roll_match_at_30_60_and_120_display_frames() {
     use avian3d::prelude::Position;
     use bevy::time::TimeUpdateStrategy;
-    use bevy_als::{AlsInputCommand, LocomotionState, als::{motion::AlsInputOverride, roll::AlsRollState}};
+    use bevy_als::{
+        AlsInputCommand, LocomotionState,
+        als::{motion::AlsInputOverride, roll::AlsRollState},
+    };
     use std::time::Duration;
 
     #[derive(Resource)]
-    struct Track { actor: Entity, origin: Vec3, steps: Vec<(Vec3, bool, bool)> }
+    struct Track {
+        actor: Entity,
+        origin: Vec3,
+        steps: Vec<(Vec3, bool, bool)>,
+    }
     let mut reference: Option<Vec<(Vec3, bool, bool)>> = None;
     for hz in [60, 30, 120] {
-        let (mut app, actor, _) = crate::test_support::loaded_character_with_schedule(Default::default());
+        let (mut app, actor, _) =
+            crate::test_support::loaded_character_with_schedule(Default::default());
         let tick = Duration::from_nanos(16_666_666);
         app.insert_resource(Time::<Fixed>::from_duration(tick));
         app.insert_resource(TimeUpdateStrategy::ManualDuration(tick));
-        for _ in 0..30 { app.update(); }
+        for _ in 0..30 {
+            app.update();
+        }
         let origin = app.world().get::<Position>(actor).unwrap().0;
-        app.insert_resource(Track { actor, origin, steps: Vec::new() })
-            .add_systems(FixedLast, |mut track: ResMut<Track>, actors: Query<(&Position, &LocomotionState, &AlsRollState)>| {
+        app.insert_resource(Track {
+            actor,
+            origin,
+            steps: Vec::new(),
+        })
+        .add_systems(
+            FixedLast,
+            |mut track: ResMut<Track>,
+             actors: Query<(&Position, &LocomotionState, &AlsRollState)>| {
                 let (position, state, roll) = actors.get(track.actor).unwrap();
                 let relative = position.0 - track.origin;
-                track.steps.push((relative, *state == LocomotionState::Air, roll.active));
-            })
-            .insert_resource(TimeUpdateStrategy::ManualDuration(Duration::from_nanos(8_333_333 * (120 / hz))));
+                track
+                    .steps
+                    .push((relative, *state == LocomotionState::Air, roll.active));
+            },
+        )
+        .insert_resource(TimeUpdateStrategy::ManualDuration(Duration::from_nanos(
+            8_333_333 * (120 / hz),
+        )));
         for frame in 0..(4 * hz) {
-            app.world_mut().entity_mut(actor).insert(AlsInputOverride(AlsInputCommand {
-                move_dir: Vec2::Y, jump_pressed: frame == hz / 2, jump_held: (hz / 2..hz).contains(&frame),
-                roll_pressed: frame == 2 * hz, ..default()
-            }));
+            app.world_mut()
+                .entity_mut(actor)
+                .insert(AlsInputOverride(AlsInputCommand {
+                    move_dir: Vec2::Y,
+                    jump_pressed: frame == hz / 2,
+                    jump_held: (hz / 2..hz).contains(&frame),
+                    roll_pressed: frame == 2 * hz,
+                    ..default()
+                }));
             app.update();
         }
         let steps = app.world_mut().remove_resource::<Track>().unwrap().steps;
         assert_eq!(steps.len(), 240);
-        let takeoff = steps.iter().position(|(_, air, _)| *air).expect("jump takeoff");
-        let landing = steps[takeoff..].iter().position(|(_, air, _)| !air).expect("jump landing") + takeoff;
-        let apex = steps[takeoff..landing].iter().map(|(p, _, _)| p.y).fold(0.0_f32, f32::max);
-        let roll_start = steps.iter().position(|(_, _, rolling)| *rolling).expect("roll began");
-        let roll_end = steps[roll_start..].iter().position(|(_, _, rolling)| !rolling).expect("roll ended") + roll_start;
+        let takeoff = steps
+            .iter()
+            .position(|(_, air, _)| *air)
+            .expect("jump takeoff");
+        let landing = steps[takeoff..]
+            .iter()
+            .position(|(_, air, _)| !air)
+            .expect("jump landing")
+            + takeoff;
+        let apex = steps[takeoff..landing]
+            .iter()
+            .map(|(p, _, _)| p.y)
+            .fold(0.0_f32, f32::max);
+        let roll_start = steps
+            .iter()
+            .position(|(_, _, rolling)| *rolling)
+            .expect("roll began");
+        let roll_end = steps[roll_start..]
+            .iter()
+            .position(|(_, _, rolling)| !rolling)
+            .expect("roll ended")
+            + roll_start;
         let roll_m = (steps[roll_end].0 - steps[roll_start].0).xz().length();
         assert!(apex > 0.2 && roll_m > 0.1 && steps.last().unwrap().0.xz().length() > 1.0);
-        eprintln!("PLAYGROUND_MOVEMENT hz={hz} ticks={} takeoff={takeoff} landing={landing} apex_m={apex:.5} roll_ticks={} roll_m={roll_m:.5}",
-            steps.len(), roll_end - roll_start);
+        eprintln!(
+            "PLAYGROUND_MOVEMENT hz={hz} ticks={} takeoff={takeoff} landing={landing} apex_m={apex:.5} roll_ticks={} roll_m={roll_m:.5}",
+            steps.len(),
+            roll_end - roll_start
+        );
         if let Some(expected) = &reference {
-            for (tick, ((p, air, roll), (origin, was_air, was_rolling))) in steps.iter().zip(expected).enumerate() {
+            for (tick, ((p, air, roll), (origin, was_air, was_rolling))) in
+                steps.iter().zip(expected).enumerate()
+            {
                 assert_eq!((air, roll), (was_air, was_rolling), "{hz} FPS, tick {tick}");
-                assert!(p.distance(*origin) < 0.02, "{hz} FPS, tick {tick}: {p:?} vs {origin:?}");
+                assert!(
+                    p.distance(*origin) < 0.02,
+                    "{hz} FPS, tick {tick}: {p:?} vs {origin:?}"
+                );
             }
         } else {
             reference = Some(steps);
