@@ -25,6 +25,53 @@ fn one_character_pose_per_frame_even_when_physics_skips_or_catches_up() {
 }
 
 #[test]
+fn fixed_walk_jump_and_roll_match_at_30_60_and_120_display_frames() {
+    use avian3d::prelude::Position;
+    use bevy::time::TimeUpdateStrategy;
+    use bevy_als::{AlsInputCommand, LocomotionState, als::{motion::AlsInputOverride, roll::AlsRollState}};
+    use std::time::Duration;
+
+    #[derive(Resource)]
+    struct Track { actor: Entity, origin: Vec3, steps: Vec<(Vec3, bool, bool)> }
+    let mut reference: Option<Vec<(Vec3, bool, bool)>> = None;
+    for hz in [60, 30, 120] {
+        let (mut app, actor, _) = crate::test_support::loaded_character_with_schedule(Default::default());
+        let tick = Duration::from_nanos(16_666_666);
+        app.insert_resource(Time::<Fixed>::from_duration(tick));
+        app.insert_resource(TimeUpdateStrategy::ManualDuration(tick));
+        for _ in 0..30 { app.update(); }
+        let origin = app.world().get::<Position>(actor).unwrap().0;
+        app.insert_resource(Track { actor, origin, steps: Vec::new() })
+            .add_systems(FixedLast, |mut track: ResMut<Track>, actors: Query<(&Position, &LocomotionState, &AlsRollState)>| {
+                let (position, state, roll) = actors.get(track.actor).unwrap();
+                let relative = position.0 - track.origin;
+                track.steps.push((relative, *state == LocomotionState::Air, roll.active));
+            })
+            .insert_resource(TimeUpdateStrategy::ManualDuration(Duration::from_nanos(8_333_333 * (120 / hz))));
+        for frame in 0..(4 * hz) {
+            app.world_mut().entity_mut(actor).insert(AlsInputOverride(AlsInputCommand {
+                move_dir: Vec2::Y, jump_pressed: frame == hz / 2, jump_held: (hz / 2..hz).contains(&frame),
+                roll_pressed: frame == 2 * hz, ..default()
+            }));
+            app.update();
+        }
+        let steps = app.world_mut().remove_resource::<Track>().unwrap().steps;
+        assert_eq!(steps.len(), 240);
+        assert!(steps.iter().any(|(p, air, _)| *air && p.y > 0.2), "jump was not executed at {hz} FPS");
+        assert!(steps.iter().any(|(_, _, roll)| *roll), "roll was not executed at {hz} FPS");
+        assert!(steps.last().unwrap().0.xz().length() > 1.0);
+        if let Some(expected) = &reference {
+            for (tick, ((p, air, roll), (origin, was_air, was_rolling))) in steps.iter().zip(expected).enumerate() {
+                assert_eq!((air, roll), (was_air, was_rolling), "{hz} FPS, tick {tick}");
+                assert!(p.distance(*origin) < 0.02, "{hz} FPS, tick {tick}: {p:?} vs {origin:?}");
+            }
+        } else {
+            reference = Some(steps);
+        }
+    }
+}
+
+#[test]
 fn actual_source_walking_stair_contact_consumes_each_segment_once() {
     use avian3d::prelude::{LinearVelocity, Position, SpatialQueryFilter};
     use bevy_als::als::character::{AlsCmcAdapterRuntime, AlsMovementParamsHandle};
