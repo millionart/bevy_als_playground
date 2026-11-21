@@ -1,4 +1,5 @@
 mod logging;
+mod split_clock_probe;
 
 use bevy_als::als::character::AlsCollisionLayer;
 use std::collections::HashSet;
@@ -71,6 +72,14 @@ fn main() {
     .expect("playground world time settings must be valid");
     let mut app = App::new();
     let use_gpu_instances = !cfg!(all(target_os = "macos", target_arch = "aarch64"));
+    let offscreen = std::env::var_os("ALS_MANUAL_INTEGRATION_GATE").is_some()
+        && std::env::var_os("ALS_MANUAL_INTEGRATION_OFFSCREEN").is_some();
+    let mut window = Window { present_mode: PresentMode::AutoNoVsync, ..default() };
+    if offscreen {
+        window.visible = false;
+        window.focused = false;
+        window.set_minimized(true);
+    }
     app.add_plugins((
         DefaultPlugins
             .set(logging::log_plugin())
@@ -79,10 +88,7 @@ fn main() {
                 ..default()
             })
             .set(WindowPlugin {
-                primary_window: Some(Window {
-                    present_mode: PresentMode::AutoNoVsync,
-                    ..default()
-                }),
+                primary_window: Some(window),
                 ..default()
             })
             .set(bevy::pbr::PbrPlugin {
@@ -97,6 +103,7 @@ fn main() {
         AlsInputPlugin,
         AlsGameModePlugin,
     ));
+    if offscreen { split_clock_probe::use_offscreen_target(&mut app); }
     if !use_gpu_instances {
         use bevy::render::{
             RenderApp, RenderStartup,
@@ -119,7 +126,11 @@ fn main() {
         LightingProbePlugin(std::env::var_os("ALS_LIGHTING_EVIDENCE_PATH").map(Into::into)),
     ));
     if std::env::var_os("ALS_MANUAL_INTEGRATION_GATE").is_some() {
-        app.add_plugins((AnimProbePlugin, ManualPlaygroundIntegrationPlugin));
+        if std::env::var("ALS_MANUAL_INTEGRATION_CASE").as_deref() == Ok("split_clock") {
+            split_clock_probe::install(&mut app);
+        } else {
+            app.add_plugins((AnimProbePlugin, ManualPlaygroundIntegrationPlugin));
+        }
         let frame_delta = std::env::var("ALS_MANUAL_INTEGRATION_FRAME_DELTA_SECS")
             .ok()
             .map(|raw| parse_gate_frame_delta(&raw));

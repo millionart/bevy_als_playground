@@ -1,6 +1,30 @@
 use bevy::prelude::*;
 
 #[test]
+fn one_character_pose_per_frame_even_when_physics_skips_or_catches_up() {
+    use bevy::time::TimeUpdateStrategy;
+    use bevy_animation_graph::core::{
+        animated_scene::AnimatedSceneInstance, animation_graph_player::AnimationGraphPlayer,
+    };
+    use std::time::Duration;
+
+    let (mut app, _, avatar) = crate::test_support::loaded_character_with_schedule(Default::default());
+    let player = app.world().get::<AnimatedSceneInstance>(avatar).unwrap().player_entity();
+    let generation = |app: &App| app.world().get::<AnimationGraphPlayer>(player).unwrap()
+        .get_context_arena().unwrap().frame_index();
+    let step = Duration::from_millis(16);
+    app.insert_resource(Time::<Fixed>::from_duration(step));
+    for (frame_ms, physics_steps) in [(4, 0), (44, 3), (16, 1)] {
+        let before = generation(&app);
+        let fixed_time = app.world().resource::<Time<Fixed>>().elapsed();
+        app.insert_resource(TimeUpdateStrategy::ManualDuration(Duration::from_millis(frame_ms)));
+        app.update();
+        assert_eq!(app.world().resource::<Time<Fixed>>().elapsed() - fixed_time, step * physics_steps);
+        assert_eq!(generation(&app) - before, 1, "full poses in one {frame_ms} ms display frame");
+    }
+}
+
+#[test]
 fn actual_source_walking_stair_contact_consumes_each_segment_once() {
     use avian3d::prelude::{LinearVelocity, Position, SpatialQueryFilter};
     use bevy_als::als::character::{AlsCmcAdapterRuntime, AlsMovementParamsHandle};
