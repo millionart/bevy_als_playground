@@ -34,8 +34,8 @@ incremental = false
 [dependencies]
 avian3d = { version = "0.8", default-features = false, features = ["3d", "debug-plugin", "parallel"] }
 bevy = { version = "0.20.1", features = ["file_watcher", "tga", "pbr_clustered_decals"] }
-bevy_als = { git = "https://github.com/millionart/bevy_als.git", rev = "cab09f0b806bf457fdcfa4a51a330c39a7c1e24b" }
-bevy_animation_graph = { git = "https://github.com/millionart/bevy_animation_graph", rev = "6d706f61c35a6cf7b1c96430a56ae46241b4d51f", features = ["physics_avian"] }
+bevy_als = { git = "https://github.com/millionart/bevy_als.git", rev = "4ec0079a9175e117bb7a053503ae495602ef3094" }
+bevy_animation_graph = { git = "https://github.com/millionart/bevy_animation_graph", rev = "ee8389b75069ccaea8f3d7f5a3db44c71413636b", features = ["physics_avian"] }
 bevy_enhanced_input = "0.27"
 bevy_gameplay_tag = { git = "https://github.com/millionart/bevy_gameplay_tag", rev = "30a41183ac0705e6b7b483d0a72f0ca70510327e" }
 bevy-tnua = "0.33.2"

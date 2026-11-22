@@ -574,7 +574,7 @@ dependencies = [
 [[package]]
 name = "bevy_als"
 version = "0.1.0"
-source = "git+https://github.com/millionart/bevy_als.git?rev=cab09f0b806bf457fdcfa4a51a330c39a7c1e24b#cab09f0b806bf457fdcfa4a51a330c39a7c1e24b"
+source = "git+https://github.com/millionart/bevy_als.git?rev=4ec0079a9175e117bb7a053503ae495602ef3094#4ec0079a9175e117bb7a053503ae495602ef3094"
 dependencies = [
  "avian3d",
  "bevy",
@@ -655,7 +655,7 @@ dependencies = [
 [[package]]
 name = "bevy_animation_graph"
 version = "0.11.0"
-source = "git+https://github.com/millionart/bevy_animation_graph?rev=6d706f61c35a6cf7b1c96430a56ae46241b4d51f#6d706f61c35a6cf7b1c96430a56ae46241b4d51f"
+source = "git+https://github.com/millionart/bevy_animation_graph?rev=ee8389b75069ccaea8f3d7f5a3db44c71413636b#ee8389b75069ccaea8f3d7f5a3db44c71413636b"
 dependencies = [
  "avian3d",
  "bevy",
@@ -674,7 +674,7 @@ dependencies = [
 [[package]]
 name = "bevy_animation_graph_builtin_nodes"
 version = "0.11.0"
-source = "git+https://github.com/millionart/bevy_animation_graph?rev=6d706f61c35a6cf7b1c96430a56ae46241b4d51f#6d706f61c35a6cf7b1c96430a56ae46241b4d51f"
+source = "git+https://github.com/millionart/bevy_animation_graph?rev=ee8389b75069ccaea8f3d7f5a3db44c71413636b#ee8389b75069ccaea8f3d7f5a3db44c71413636b"
 dependencies = [
  "avian3d",
  "bevy",
@@ -692,7 +692,7 @@ dependencies = [
 [[package]]
 name = "bevy_animation_graph_core"
 version = "0.11.0"
-source = "git+https://github.com/millionart/bevy_animation_graph?rev=6d706f61c35a6cf7b1c96430a56ae46241b4d51f#6d706f61c35a6cf7b1c96430a56ae46241b4d51f"
+source = "git+https://github.com/millionart/bevy_animation_graph?rev=ee8389b75069ccaea8f3d7f5a3db44c71413636b#ee8389b75069ccaea8f3d7f5a3db44c71413636b"
 dependencies = [
  "avian3d",
  "bevy",
@@ -710,7 +710,7 @@ dependencies = [
 [[package]]
 name = "bevy_animation_graph_proc_macros"
 version = "0.11.0"
-source = "git+https://github.com/millionart/bevy_animation_graph?rev=6d706f61c35a6cf7b1c96430a56ae46241b4d51f#6d706f61c35a6cf7b1c96430a56ae46241b4d51f"
+source = "git+https://github.com/millionart/bevy_animation_graph?rev=ee8389b75069ccaea8f3d7f5a3db44c71413636b#ee8389b75069ccaea8f3d7f5a3db44c71413636b"
 dependencies = [
  "quote",
  "syn 2.0.119",

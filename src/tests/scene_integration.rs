@@ -1,6 +1,44 @@
 use bevy::prelude::*;
 
 #[test]
+fn graph_playback_keeps_the_standard_host_and_accepts_either_plugin_order() {
+    use bevy::ecs::{schedule::{InternedScheduleLabel, ScheduleLabel}, system::IntoSystem};
+    use bevy_animation_graph::{AnimationGraphPlayback, AnimationGraphPlugin, core::systems};
+
+    #[derive(ScheduleLabel, Clone, Debug, Hash, PartialEq, Eq)]
+    struct GamePhysics;
+    fn sample() {}
+    fn pose() {}
+
+    for custom_first in [None, Some(true), Some(false)] {
+        let mut app = App::new();
+        app.add_plugins((MinimalPlugins, AssetPlugin::default(), TransformPlugin));
+        let custom = AnimationGraphPlayback {
+            physics: |app, schedule| { app.add_systems(schedule, sample); },
+            pose: |app, schedule| { app.add_systems(schedule, pose); },
+        };
+        if custom_first == Some(true) { app.add_plugins(custom); }
+        app.add_plugins(AnimationGraphPlugin::from_physics_schedule(GamePhysics));
+        if custom_first == Some(false) { app.add_plugins(custom); }
+        app.finish();
+        app.cleanup();
+
+        let count = |label: InternedScheduleLabel, id| app.get_schedule(label).unwrap()
+            .graph().systems.iter().filter(|(_, system, _)| system.system_type() == id).count();
+        let standard = usize::from(custom_first.is_none());
+        let custom = usize::from(custom_first.is_some());
+        assert_eq!(count(GamePhysics.intern(), systems::animation_player.system_type_id()), standard);
+        assert_eq!(count(GamePhysics.intern(), systems::extract_root_motion.system_type_id()), standard);
+        assert_eq!(count(PostUpdate.intern(), systems::apply_animation_to_targets.system_type_id()), standard);
+        assert_eq!(count(GamePhysics.intern(), sample.system_type_id()), custom);
+        assert_eq!(count(PostUpdate.intern(), pose.system_type_id()), custom);
+        assert_eq!(count(PostUpdate.intern(), sample.system_type_id()), 0);
+        assert_eq!(count(GamePhysics.intern(), pose.system_type_id()), 0);
+        assert_eq!(count(PostUpdate.intern(), systems::animation_player_deferred_gizmos.system_type_id()), 1);
+    }
+}
+
+#[test]
 fn split_physics_schedule_order() {
     let mut app = crate::test_support::headless_app(Default::default());
     app.finish();
