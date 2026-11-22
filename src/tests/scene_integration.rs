@@ -136,6 +136,38 @@ fn display_interpolates_the_character_without_advancing_its_physics_position() {
 }
 
 #[test]
+fn a_new_kinematic_support_moves_the_rider_once_on_its_first_moving_step() {
+    use avian3d::prelude::*;
+    use bevy::time::TimeUpdateStrategy;
+    use bevy_als::AlsCollisionLayer;
+    use std::time::Duration;
+
+    let (mut app, actor, _) = crate::test_support::loaded_character_with_schedule(Default::default());
+    let tick = Duration::from_nanos(16_666_666);
+    app.insert_resource(Time::<Fixed>::from_duration(tick))
+        .insert_resource(TimeUpdateStrategy::ManualDuration(tick));
+    let origin = app.world().get::<Position>(actor).unwrap().0;
+    let platform = app.world_mut().spawn((
+        RigidBody::Kinematic,
+        Collider::cuboid(8.0, 0.5, 8.0),
+        Transform::from_xyz(origin.x - 2.0, 3.75, origin.z),
+        CollisionLayers::new([AlsCollisionLayer::Default, AlsCollisionLayer::Visibility], LayerMask::ALL),
+    )).id();
+    app.world_mut().get_mut::<Position>(actor).unwrap().0.y += 4.0;
+    app.world_mut().get_mut::<Transform>(actor).unwrap().translation.y += 4.0;
+    app.update();
+    let relative_x = |app: &App| app.world().get::<Position>(actor).unwrap().0.x
+        - app.world().get::<Position>(platform).unwrap().0.x;
+    let anchor = relative_x(&app);
+    for (step, speed) in [2.0, 2.0, 2.0, 2.0, 0.0].into_iter().enumerate() {
+        app.world_mut().get_mut::<LinearVelocity>(platform).unwrap().0 = Vec3::X * speed;
+        app.update();
+        let actual = relative_x(&app);
+        assert!((actual - anchor).abs() < 0.01, "support step {step}: {actual} versus {anchor}");
+    }
+}
+
+#[test]
 fn fixed_walk_jump_and_roll_match_at_30_60_and_120_display_frames() {
     use avian3d::prelude::Position;
     use bevy::time::TimeUpdateStrategy;
