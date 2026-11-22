@@ -2,19 +2,25 @@ use bevy::prelude::*;
 
 #[test]
 fn graph_playback_keeps_the_standard_host_and_accepts_either_plugin_order() {
-    use bevy::ecs::{schedule::{InternedScheduleLabel, ScheduleLabel}, system::IntoSystem};
-    use bevy_animation_graph::{AnimationGraphPlayback, AnimationGraphPlugin, core::systems};
+    use bevy::ecs::{schedule::{InternedScheduleLabel, LogLevel, ScheduleLabel}, system::IntoSystem};
+    use bevy_animation_graph::{AnimationGraphPlayback, AnimationGraphPlugin, AnimationPlaybackSystems,
+        core::{animation_graph_player::AnimationGraphPlayer, systems}};
 
     #[derive(ScheduleLabel, Clone, Debug, Hash, PartialEq, Eq)]
     struct GamePhysics;
-    fn sample() {}
+    fn sample(_: Query<&mut AnimationGraphPlayer>) {}
     fn pose() {}
 
     for custom_first in [None, Some(true), Some(false)] {
         let mut app = App::new();
         app.add_plugins((MinimalPlugins, AssetPlugin::default(), TransformPlugin));
+        app.init_schedule(GamePhysics).edit_schedule(GamePhysics, |schedule| {
+            let mut settings = schedule.get_build_settings();
+            settings.ambiguity_detection = LogLevel::Error;
+            schedule.set_build_settings(settings);
+        });
         let custom = AnimationGraphPlayback {
-            physics: |app, schedule| { app.add_systems(schedule, sample); },
+            physics: |app, schedule| { app.add_systems(schedule, sample.in_set(AnimationPlaybackSystems::Sample)); },
             pose: |app, schedule| { app.add_systems(schedule, pose); },
         };
         if custom_first == Some(true) { app.add_plugins(custom); }
