@@ -15,7 +15,7 @@ use bevy_animation_graph::core::{
 struct Sample {
     ticks: u64,
     frames: u32,
-    start: Option<(Instant, u64, u64, Duration)>,
+    start: Option<(Instant, u64, u64, Duration, Duration)>,
     previous_frame: Option<Instant>,
     intervals: Vec<Duration>,
 }
@@ -25,6 +25,7 @@ struct Output(Handle<Image>);
 
 pub(super) fn install(app: &mut App) {
     app.init_resource::<Sample>()
+        .init_resource::<bevy_als::extensions::post_physics_animation::GraphEvaluationTime>()
         .insert_resource(Time::<Fixed>::from_duration(Duration::from_nanos(
             16_666_666,
         )))
@@ -64,6 +65,7 @@ fn report(
     ready: Res<ManualPlaygroundStartupReady>,
     mut sample: ResMut<Sample>,
     physics: Res<Time<Physics>>,
+    graph_time: Res<bevy_als::extensions::post_physics_animation::GraphEvaluationTime>,
     substeps: Res<SubstepCount>,
     actors: Query<(&AlsCharacterAssembly, &LocomotionState), With<AlsPlayerCharacter>>,
     scenes: Query<&AnimatedSceneInstance>,
@@ -94,7 +96,7 @@ fn report(
     sample.frames += 1;
     let now = Instant::now();
     if sample.frames == 30 {
-        sample.start = Some((now, sample.ticks, arena.frame_index(), physics.elapsed()));
+        sample.start = Some((now, sample.ticks, arena.frame_index(), physics.elapsed(), graph_time.elapsed()));
         sample.previous_frame = Some(now);
     } else if let Some(previous) = sample
         .previous_frame
@@ -104,12 +106,14 @@ fn report(
         sample.intervals.push(now - previous);
     }
     if sample.frames == 150 {
-        let (started, ticks, poses, simulated) = sample.start.unwrap();
+        let (started, ticks, poses, simulated, graph_started) = sample.start.unwrap();
         assert_eq!(sample.intervals.len(), 120);
         sample.intervals.sort_unstable();
         let p95 = sample.intervals[113].as_secs_f64() * 1000.0;
+        let graph_ms = (graph_time.elapsed() - graph_started).as_secs_f64() * 1_000.;
+        assert!(graph_ms > 0.);
         info!(
-            "PLAYGROUND_CLOCK frames=120 physics_steps={} full_poses={} wall_ms={:.3} p95_ms={p95:.3} simulated_s={:.6} substeps={}",
+            "PLAYGROUND_CLOCK frames=120 physics_steps={} full_poses={} wall_ms={:.3} p95_ms={p95:.3} simulated_s={:.6} substeps={} graph_ms={graph_ms:.3}",
             sample.ticks - ticks,
             arena.frame_index() - poses,
             (now - started).as_secs_f64() * 1000.,
