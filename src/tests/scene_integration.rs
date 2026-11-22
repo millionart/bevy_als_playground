@@ -23,18 +23,25 @@ fn graph_playback_keeps_the_standard_host_and_accepts_either_plugin_order() {
         app.finish();
         app.cleanup();
 
-        let count = |label: InternedScheduleLabel, id| app.get_schedule(label).unwrap()
-            .graph().systems.iter().filter(|(_, system, _)| system.system_type() == id).count();
+        let mut systems_in = |label: InternedScheduleLabel| {
+            app.world_mut().schedule_scope(label, |world, schedule| {
+                schedule.initialize(world).unwrap();
+                schedule.systems().unwrap().map(|(_, system)| system.system_type()).collect::<Vec<_>>()
+            })
+        };
+        let physics = systems_in(GamePhysics.intern());
+        let frame = systems_in(PostUpdate.intern());
+        let count = |systems: &[std::any::TypeId], id| systems.iter().filter(|v| **v == id).count();
         let standard = usize::from(custom_first.is_none());
         let custom = usize::from(custom_first.is_some());
-        assert_eq!(count(GamePhysics.intern(), systems::animation_player.system_type_id()), standard);
-        assert_eq!(count(GamePhysics.intern(), systems::extract_root_motion.system_type_id()), standard);
-        assert_eq!(count(PostUpdate.intern(), systems::apply_animation_to_targets.system_type_id()), standard);
-        assert_eq!(count(GamePhysics.intern(), sample.system_type_id()), custom);
-        assert_eq!(count(PostUpdate.intern(), pose.system_type_id()), custom);
-        assert_eq!(count(PostUpdate.intern(), sample.system_type_id()), 0);
-        assert_eq!(count(GamePhysics.intern(), pose.system_type_id()), 0);
-        assert_eq!(count(PostUpdate.intern(), systems::animation_player_deferred_gizmos.system_type_id()), 1);
+        assert_eq!(count(&physics, systems::animation_player.system_type_id()), standard, "{custom_first:?}");
+        assert_eq!(count(&physics, systems::extract_root_motion.system_type_id()), standard);
+        assert_eq!(count(&frame, systems::apply_animation_to_targets.system_type_id()), standard);
+        assert_eq!(count(&physics, sample.system_type_id()), custom, "{custom_first:?}");
+        assert_eq!(count(&frame, pose.system_type_id()), custom);
+        assert_eq!(count(&frame, sample.system_type_id()), 0);
+        assert_eq!(count(&physics, pose.system_type_id()), 0);
+        assert_eq!(count(&frame, systems::animation_player_deferred_gizmos.system_type_id()), 1);
     }
 }
 
