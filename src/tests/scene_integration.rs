@@ -137,6 +137,15 @@ fn display_interpolates_the_character_without_advancing_its_physics_position() {
 
 #[test]
 fn a_new_kinematic_support_moves_the_rider_once_on_its_first_moving_step() {
+    first_support_step(false);
+}
+
+#[test]
+fn a_host_finalized_kinematic_target_moves_the_rider_once_on_its_first_step() {
+    first_support_step(true);
+}
+
+fn first_support_step(host_target: bool) {
     use avian3d::prelude::*;
     use bevy::time::TimeUpdateStrategy;
     use bevy_als::AlsCollisionLayer;
@@ -153,6 +162,16 @@ fn a_new_kinematic_support_moves_the_rider_once_on_its_first_moving_step() {
         Transform::from_xyz(origin.x - 2.0, 3.75, origin.z),
         CollisionLayers::new([AlsCollisionLayer::Default, AlsCollisionLayer::Visibility], LayerMask::ALL),
     )).id();
+    #[derive(Component)]
+    struct Target(Vec3);
+    if host_target {
+        app.add_systems(FixedPostUpdate, (|mut q: Query<(&Target, &mut Position, &mut LinearVelocity)>| {
+            for (target, mut pos, mut velocity) in &mut q {
+                pos.0 = target.0;
+                velocity.0 = Vec3::ZERO;
+            }
+        }).after(PhysicsSystems::StepSimulation).before(PhysicsSystems::Writeback));
+    }
     app.world_mut().get_mut::<Position>(actor).unwrap().0.y += 4.0;
     app.world_mut().get_mut::<Transform>(actor).unwrap().translation.y += 4.0;
     app.update();
@@ -160,8 +179,13 @@ fn a_new_kinematic_support_moves_the_rider_once_on_its_first_moving_step() {
         - app.world().get::<Position>(platform).unwrap().0.x;
     let anchor = relative_x(&app);
     for (step, speed) in [2.0, 2.0, 2.0, 2.0, 0.0].into_iter().enumerate() {
+        let from = app.world().get::<Position>(platform).unwrap().0;
+        let target = from + Vec3::X * speed * tick.as_secs_f32();
+        if host_target { app.world_mut().entity_mut(platform).insert(Target(target)); }
         app.world_mut().get_mut::<LinearVelocity>(platform).unwrap().0 = Vec3::X * speed;
         app.update();
+        assert!(app.world().get::<Position>(platform).unwrap().0.abs_diff_eq(target, 0.001));
+        assert_eq!(*app.world().get::<bevy_als::LocomotionState>(actor).unwrap(), bevy_als::LocomotionState::Grounded);
         let actual = relative_x(&app);
         assert!((actual - anchor).abs() < 0.01, "support step {step}: {actual} versus {anchor}");
     }
