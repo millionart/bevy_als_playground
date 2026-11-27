@@ -511,6 +511,7 @@ pub(super) fn observe(
     characters: Query<
         (
             &Position,
+            &Rotation,
             &Transform,
             &LocomotionState,
             &AlsMovementBase,
@@ -537,6 +538,7 @@ pub(super) fn observe(
         IntegrationScenario::RotatingBase | IntegrationScenario::Footprint
     );
     let footprints = state.scenario == IntegrationScenario::Footprint;
+    let moving_footprint_rendered = state.footprint_probe.moving_gpu;
     let Some((body, _, path, global, platform_velocity, kind, reported_velocity)) = platforms
         .iter()
         .find(|(_, name, _, _, _, _, _)| name.as_str() == object)
@@ -549,6 +551,7 @@ pub(super) fn observe(
     };
     let Ok((
         position,
+        rotation,
         transform,
         mode,
         base,
@@ -623,7 +626,12 @@ pub(super) fn observe(
             ) && (!rotating || probe.steps.iter().all(|value| *value))
             {
                 probe.ride = true;
-                probe.begin(if footprints { Stage::Done } else { Stage::Exit }, now);
+                if !footprints {
+                    probe.begin(Stage::Exit, now);
+                }
+            }
+            if footprints && probe.ride && moving_footprint_rendered {
+                probe.begin(Stage::Done, now);
             }
         }
         Stage::Flight => {
@@ -645,12 +653,12 @@ pub(super) fn observe(
             if let Some(expected) = expected {
                 let initial = *probe.mantle_start.get_or_insert(motion_point);
                 let error = position.0.distance(expected.translation);
-                if error > POSITION_TOLERANCE
-                    || transform.rotation.angle_between(expected.rotation) > 0.001
-                {
+                let rotation_error = rotation.0.as_dquat().normalize()
+                    .angle_between(expected.rotation.as_dquat().normalize());
+                if error > POSITION_TOLERANCE || rotation_error > 0.001 {
                     probe.failure = Some(format!(
-                        "moving_mantle_target_error={error} position={:?} expected={:?}",
-                        position.0, expected.translation
+                        "moving_mantle_target_error={error} rotation_error={rotation_error} position={:?} expected={:?}",
+                        position.0, expected.translation,
                     ));
                 }
                 probe.moving_mantle |= motion_point.distance(initial) > 0.25 && mantle.time > 0.2;
@@ -712,6 +720,7 @@ pub(super) fn observe(
         "slot":slot.map(|slot| serde_json::json!({"active":slot.active,"pose_ready":slot.pose_ready,"weight":slot.weight})),
     });
     if let Some(base) = mantle_base_before_physics.filter(|_| expected.is_some()) {
+        snapshot["physics_rotation"] = serde_json::json!(rotation.0);
         snapshot["mantle_base_before_physics"] = serde_json::json!({
             "translation": base.translation,
             "rotation": base.rotation,

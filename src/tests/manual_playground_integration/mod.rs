@@ -52,7 +52,6 @@ use bevy::animation::AnimationTargetId;
 use bevy::ecs::message::{MessageReader, MessageWriter};
 use bevy::ecs::system::SystemParam;
 use bevy::prelude::*;
-use bevy::reflect::PartialReflect;
 use bevy::time::{Real, Virtual};
 use bevy_animation_graph::core::animated_scene::{
     AnimatedScene, AnimatedSceneHandle, AnimatedSceneInstance,
@@ -892,6 +891,15 @@ impl Plugin for ManualPlaygroundIntegrationPlugin {
                 .in_set(ManualIntegrationObservationSet),
         );
         app.add_systems(
+            physics,
+            observe_actor_movement_clock
+                .run_if(|state: Res<ManualIntegrationState>| {
+                    state.scenario == IntegrationScenario::AnimationClock
+                })
+                .after(bevy_als::als::motion::AlsActualVelocitySet)
+                .before(ManualIntegrationObservationSet),
+        );
+        app.add_systems(
             PostUpdate,
             observe_visibility_case
                 .after(bevy_animation_graph::core::plugin::AnimationGraphSet::Final)
@@ -1693,6 +1701,7 @@ fn head_graph_sample(
     player: &AnimationGraphPlayer,
     probe: &MotionProbe,
     previous: Option<&(u64, AlsHeadState, bool, f32)>,
+    lod: Option<&bevy_als::AlsAnimationLod>,
 ) -> HeadGraphSample {
     use bevy_als::als::head::{AlsHeadSettings, AlsHeadUpdateInput, update_head_state};
     let scalar = |key| graph_global_f32(player, key).unwrap_or(0.0);
@@ -1792,12 +1801,17 @@ fn head_graph_sample(
     }
     let check =
         |errors: &mut Vec<String>, label: &str, actual: Option<Pose>, expected: Option<Pose>| {
-            if actual
-                .zip(expected)
-                .and_then(|(actual, expected)| default_overlay_pose_error(&actual, &expected))
-                .is_none_or(|error| error > 2e-5)
-            {
-                errors.push(format!("{label}: missing or incorrect Head pose"));
+            let Some((actual, expected)) = actual.zip(expected) else {
+                errors.push(format!("{label}: missing Head pose"));
+                return;
+            };
+            let expected = lod.and_then(|lod| lod.compact_pose(&expected)).unwrap_or(expected);
+            let error = default_overlay_pose_error(&actual, &expected);
+            if error.is_none_or(|error| error > 2e-5) {
+                errors.push(format!(
+                    "{label}: Head pose mismatch ({} actual bones, {} expected bones, error={error:?})",
+                    actual.paths.len(), expected.paths.len(),
+                ));
             }
         };
     for id in arena.iter_context_ids() {
@@ -1849,14 +1863,13 @@ fn head_graph_sample(
                 continue;
             };
             let Some(clip_node) = node
-                .try_inner_downcast_ref::<bevy_animation_graph::builtin_nodes::clip_node::ClipNode>(
-                )
+                .try_inner_downcast_ref::<bevy_als::extensions::source_clip::SourceClipNode>()
             else {
                 continue;
             };
-            let Some(clip) = clip_node.reflect_ref().as_struct().ok().and_then(|node| node.field("clip"))
-                .and_then(|field| field.try_downcast_ref::<Handle<bevy_animation_graph::core::animation_clip::GraphClip>>())
-                .and_then(|handle| probe.clips.get(handle)) else { continue; };
+            let Some(clip) = probe.clips.get(&clip_node.clip) else {
+                continue;
+            };
             let time = state.yaw_amount.clamp(0.0, 1.0) * clip.duration;
             let clip_pose = pose(&name, "pose");
             sample.times[index] = clip_pose.as_ref().map(|pose| pose.timestamp);
@@ -1866,6 +1879,7 @@ fn head_graph_sample(
                     .push(format!("Look sample {index}: incorrect normalized time"));
             }
             let expected = bevy_als::extensions::source_sequence_player::sample_pose(clip, time);
+            let expected = lod.and_then(|lod| lod.compact_pose(&expected)).unwrap_or(expected);
             check(&mut sample.errors, &name, clip_pose, Some(expected.clone()));
             let difference_name = format!("additive difference {name}");
             let reference = graph
@@ -2319,12 +2333,7 @@ fn layering_graph_sample(
                     let time = ((sequence.explicit_value as f64 / sequence.frames_per_second)
                         as f32)
                         .clamp(0.0, clip.duration);
-                    let expected =
-                        bevy_als::extensions::source_sequence_player::sample_source_clip_pose(
-                            clip,
-                            time,
-                            &probe.skeletons,
-                        );
+                    let expected = probe.sample_sequence(clip, time);
                     let error = default_overlay_pose_error(&actual, &expected);
                     if (actual.timestamp - time).abs() > 1e-5
                         || error.is_none_or(|error| error > 2e-5)
@@ -2607,11 +2616,7 @@ fn default_overlay_graph_sample(
                         .errors
                         .push(format!("evaluator_{index}: sample time mismatch"));
                 }
-                let expected = bevy_als::extensions::source_sequence_player::sample_source_clip_pose(
-                    clip,
-                    expected_time,
-                    &probe.skeletons,
-                );
+                let expected = probe.sample_sequence(clip, expected_time);
                 let error = default_overlay_pose_error(&actual, &expected);
                 if error.is_none_or(|error| error > 2e-5) {
                     sample.errors.push(format!(
@@ -2721,11 +2726,21 @@ fn default_overlay_graph_sample(
                     sample.errors.push("idle: sync time mismatch".into());
                 }
                 let expected = probe.clips.get(&sequence.clip).and_then(|target| {
-                    let base = probe.clips.get(sequence.additive_reference.as_ref()?)?;
+                    let reference = sequence.additive_reference.as_ref()?;
                     let skeleton = probe.skeletons.get(&target.skeleton)?;
-                    let sample = bevy_als::extensions::source_sequence_player::sample_source_clip_pose;
-                    let target = sample(target, actual.timestamp, &probe.skeletons);
-                    let base = sample(base, sequence.additive_reference_position, &probe.skeletons);
+                    if let Some(pose) = probe.acl_animations.as_ref().and_then(|acl| {
+                        acl.sample_pose(
+                            target,
+                            skeleton,
+                            actual.timestamp,
+                            Some((reference, sequence.additive_reference_position)),
+                        )
+                    }) {
+                        return Some(pose);
+                    }
+                    let base = probe.clips.get(reference)?;
+                    let target = probe.sample_sequence(target, actual.timestamp);
+                    let base = probe.sample_sequence(base, sequence.additive_reference_position);
                     let mut expected =
                         bevy_als::extensions::make_local_difference(&base, &target, skeleton);
                     for (id, &index) in &expected.paths {
@@ -5201,9 +5216,11 @@ struct MotionProbe<'w, 's> {
         (With<Camera3d>, With<bevy_als::als_camera::AlsCameraViewSource>),
     >,
     source_inputs: Query<'w, 's, &'static bevy_als::extensions::SourceAnimationInputs>,
+    animation_lod: Query<'w, 's, &'static bevy_als::AlsAnimationLod>,
     asset_server: Res<'w, AssetServer>,
     graphs: Res<'w, Assets<AnimationGraph>>,
     clips: Res<'w, Assets<bevy_animation_graph::core::animation_clip::GraphClip>>,
+    acl_animations: Option<Res<'w, bevy_als::AlsAclAnimations>>,
     avatar_space:
         Query<'w, 's, (&'static Transform, &'static GlobalTransform), With<AlsCharacterAvatar>>,
     skeletons: Res<'w, Assets<Skeleton>>,
@@ -5251,6 +5268,26 @@ struct MotionProbe<'w, 's> {
         With<Mesh3d>,
     >,
     object_material_assets: Res<'w, Assets<StandardMaterial>>,
+}
+
+impl MotionProbe<'_, '_> {
+    fn sample_sequence(
+        &self,
+        clip: &bevy_animation_graph::core::animation_clip::GraphClip,
+        time: f32,
+    ) -> Pose {
+        self.acl_animations
+            .as_deref()
+            .zip(self.skeletons.get(&clip.skeleton))
+            .and_then(|(acl, skeleton)| acl.sample_pose(clip, skeleton, time, None))
+            .unwrap_or_else(|| {
+                bevy_als::extensions::source_sequence_player::sample_source_clip_pose(
+                    clip,
+                    time,
+                    &self.skeletons,
+                )
+            })
+    }
 }
 
 #[derive(SystemParam)]
@@ -5933,19 +5970,45 @@ fn animation_clock_results(rows: &[serde_json::Value]) -> Vec<(&'static str, boo
     ]
 }
 
+fn observe_actor_movement_clock(
+    physics_time: Res<Time<avian3d::prelude::Physics>>,
+    state: Res<ManualIntegrationState>,
+    mut report: ResMut<ManualIntegrationGateReport>,
+    mut previous: Local<Option<(Duration, Vec2)>>,
+    characters: Query<(
+        &Position,
+        &bevy_als::als::motion::AlsActualVelocity,
+        Option<&bevy_als::als_camera::AlsCameraCustomTimeDilation>,
+    )>,
+) {
+    if state.phase != IntegrationPhase::Notify {
+        *previous = None;
+        return;
+    }
+    let Some((position, velocity, dilation)) = state.character.and_then(|entity| characters.get(entity).ok()) else {
+        return;
+    };
+    let now = physics_time.elapsed();
+    let position = position.0.xz();
+    if let Some((last_step, start)) = previous.replace((now, position))
+        && now > last_step
+    {
+        let dilation = dilation.map_or(1.0, |value| value.0);
+        let expected = velocity.world_velocity.xz() * (now - last_step).as_secs_f32() * dilation;
+        report.direction_trace.push(serde_json::json!({
+            "physics_elapsed": now.as_secs_f64(), "dilation": dilation, "position": position,
+            "movement_clock_error": (position - start - expected).length(),
+        }));
+    }
+}
+
 fn observe_animation_clock(
-    time: Res<Time>,
     state: Res<ManualIntegrationState>,
     mut report: ResMut<ManualIntegrationGateReport>,
     instances: Query<&AnimatedSceneInstance>,
     players: Query<&AnimationGraphPlayer>,
     assets: Res<AssetServer>,
     graphs: Res<Assets<AnimationGraph>>,
-    characters: Query<(
-        &Position,
-        &bevy_als::als::motion::AlsActualVelocity,
-        Option<&bevy_als::als_camera::AlsCameraCustomTimeDilation>,
-    )>,
 ) {
     if state.scenario != IntegrationScenario::AnimationClock
         || state.phase != IntegrationPhase::Notify
@@ -5997,29 +6060,7 @@ fn observe_animation_clock(
         let elapsed = state.phase_elapsed();
         let bucket = (elapsed * 10.0) as u32;
         let current = fsm.current_state_elapsed_time();
-        let Some(character) = state.character else {
-            return;
-        };
-        let Ok((position, velocity, dilation)) = characters.get(character) else {
-            return;
-        };
-        let dilation = dilation.map_or(1.0, |value| value.0);
-        let movement_error = report
-            .direction_trace
-            .last()
-            .and_then(|row| row["position"].as_array())
-            .map(|previous| {
-                let previous = Vec2::new(
-                    previous[0].as_f64().unwrap() as f32,
-                    previous[1].as_f64().unwrap() as f32,
-                );
-                (position.0.xz()
-                    - previous
-                    - velocity.world_velocity.xz() * time.delta_secs() * dilation)
-                    .length()
-            });
-        report.direction_trace.push(serde_json::json!({"bucket":bucket,"elapsed":elapsed,"state":format!("{:?}",fsm.state),"state_elapsed":current,"paused":player.is_paused(),
-            "position":[position.x,position.z],"dilation":dilation,"movement_clock_error":movement_error}));
+        report.direction_trace.push(serde_json::json!({"bucket":bucket,"elapsed":elapsed,"state":format!("{:?}",fsm.state),"state_elapsed":current,"paused":player.is_paused()}));
         info!(
             "[MANUAL-INTEGRATION][ANIMATION-CLOCK] elapsed={elapsed:.3} state_elapsed={current:.6} paused={}",
             player.is_paused()
@@ -10384,7 +10425,8 @@ fn observe_manual_integration(
         let now = state.game_time_seconds;
         let elapsed = state.phase_elapsed();
         let probe = &mut state.head_probe;
-        let mut sample = head_graph_sample(player, &motion_probe, probe.previous.as_ref());
+        let lod = motion_probe.animation_lod.get(instance.player_entity()).ok();
+        let mut sample = head_graph_sample(player, &motion_probe, probe.previous.as_ref(), lod);
         if let Ok(world) = motion_probe.transforms.compute_global_transform(character) {
             if !head_actor_world_inputs_match(player, transform, &world) {
                 sample
@@ -16031,7 +16073,7 @@ mod tests {
             players: Query<&AnimationGraphPlayer>,
             probe: MotionProbe,
         ) -> HeadGraphSample {
-            head_graph_sample(players.get(entity).unwrap(), &probe, previous.as_ref())
+            head_graph_sample(players.get(entity).unwrap(), &probe, previous.as_ref(), None)
         }
         let mut app = App::new();
         app.add_plugins((

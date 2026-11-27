@@ -34,8 +34,8 @@ incremental = false
 [dependencies]
 avian3d = { version = "0.8", default-features = false, features = ["3d", "debug-plugin", "parallel"] }
 bevy = { version = "0.20.1", features = ["file_watcher", "tga", "pbr_clustered_decals"] }
-bevy_als = { git = "https://github.com/millionart/bevy_als.git", rev = "a0744c5bc59ad776cedf1bdca93478841f6e11a6" }
-bevy_animation_graph = { git = "https://github.com/millionart/bevy_animation_graph", rev = "f891a83f37ad2c4452691e83eb0882b94d8643b0", features = ["physics_avian"] }
+bevy_als = { git = "https://github.com/millionart/bevy_als.git", rev = "82a9c4b0b13fcc08e78ac7fb6d661715909a7187" }
+bevy_animation_graph = { git = "https://github.com/millionart/bevy_animation_graph", rev = "0e230a3e7b2e6ae4250db9d4d58347c663af73b2", features = ["physics_avian"] }
 bevy_enhanced_input = "0.27"
 bevy_gameplay_tag = { git = "https://github.com/millionart/bevy_gameplay_tag", rev = "30a41183ac0705e6b7b483d0a72f0ca70510327e" }
 bevy-tnua = "0.33.2"
@@ -59,3 +59,7 @@ path = "src/als_extras/levels/als_character.rs"
 [[test]]
 name = "prev_mock_probe"
 path = "src/tests/prev_mock_probe.rs"
+
+[[test]]
+name = "host_contracts"
+path = "src/tests/host_contracts.rs"

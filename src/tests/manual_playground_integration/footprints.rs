@@ -528,11 +528,9 @@ fn observe(
         .anchors
         .retain(|entity, _| footprints.contains(*entity));
     probe.visible |= probe.gpu.complete && pipelines.positive_frame > probe.gpu.completion_frame;
-    if phase == IntegrationPhase::MovingBase {
-        let start = *probe
-            .moving_gpu_started
-            .get_or_insert(frame.0.wrapping_add(1));
-        probe.moving_gpu |= probe.moving && pipelines.positive_frame > start;
+    if phase == IntegrationPhase::MovingBase && probe.moving {
+        let start = *probe.moving_gpu_started.get_or_insert(frame.0);
+        probe.moving_gpu |= pipelines.positive_frame >= start;
     }
     for error in &pipelines.probe_errors {
         if !probe.errors.contains(error) {

@@ -510,7 +510,9 @@ impl Plugin for AlsInputPlugin {
             )
             .add_systems(
                 PreUpdate,
-                als_input_bridge_system.after(EnhancedInputSystems::Apply),
+                als_input_bridge_system
+                    .after(EnhancedInputSystems::Apply)
+                    .before(bevy_als::AlsFrameInputSet),
             );
     }
 }

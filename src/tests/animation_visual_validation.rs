@@ -34,6 +34,7 @@ use bevy_als::{
     animation_context_projection::{AlsRootAnimationContext, AlsRootAnimationContextSet},
     character_assembly::AlsCharacterAvatar,
     control_rig_apply::{AlsControlRigExecution, AlsControlRigInput, AlsControlRigPropagationSet},
+    extensions::post_physics_animation::GraphEvaluationTime,
     foot_ik_apply::{
         AlsFootIkApplyTelemetry, AlsFootIkApplyTelemetrySide, AlsFootIkSpaceSide,
         AlsFootIkSpaceState, AlsFootLockTeleportTelemetry, FootIkApplySet,
@@ -169,7 +170,7 @@ struct AnimationVisualValidationState {
     next_capture: Option<Instant>,
     capture_index: usize,
     fault_captures: usize,
-    eval_started: Option<Instant>,
+    eval_started: Option<Duration>,
     frame_started: Option<Instant>,
     playable_frame: Option<bool>,
     skip_frame_samples: u8,
@@ -205,6 +206,10 @@ impl AnimationVisualValidationState {
             self.playable_frame
                 .unwrap_or_else(|| started.elapsed() >= warmup)
         })
+    }
+
+    fn sample_performance(&self, warmup: Duration) -> bool {
+        self.skip_frame_samples == 0 && self.performance_ready(warmup)
     }
 }
 
@@ -822,19 +827,20 @@ impl Plugin for AnimationVisualValidationPlugin {
             .map_or_else(|| PostUpdate.intern(), |schedule| schedule.label());
         app.insert_resource(config)
             .insert_resource(bevy_als::foot_ik_apply::AlsFootIkTelemetryEnabled(true))
+            .init_resource::<GraphEvaluationTime>()
             .init_resource::<AnimationVisualValidationState>()
             .init_resource::<AnimationVisualStageTiming>()
             .init_resource::<AnimationVisualValidationProgress>()
             .init_resource::<AnimationVisualPreRigPose>()
             .add_systems(First, animation_cpu_frame_start)
             .add_systems(
-                physics,
+                PostUpdate,
                 animation_eval_start
                     .after(bevy_als::extensions::post_physics_animation::PostPhysicsAnimationSet::Inputs)
                     .before(bevy_als::extensions::post_physics_animation::PostPhysicsAnimationSet::Evaluate),
             )
             .add_systems(
-                physics,
+                PostUpdate,
                 animation_eval_end.after(bevy_als::extensions::post_physics_animation::PostPhysicsAnimationSet::Evaluate)
                     .before(AnimationGraphSet::PostPhysics),
             )
@@ -1317,8 +1323,11 @@ fn record_temporal_metrics(
     detected
 }
 
-fn animation_eval_start(mut state: ResMut<AnimationVisualValidationState>) {
-    state.eval_started = Some(Instant::now());
+fn animation_eval_start(
+    timing: Res<GraphEvaluationTime>,
+    mut state: ResMut<AnimationVisualValidationState>,
+) {
+    state.eval_started = Some(timing.elapsed());
 }
 
 fn animation_cpu_frame_start(
@@ -1337,7 +1346,7 @@ fn record_stage(
     name: &str,
     started: Option<Instant>,
 ) {
-    if visual.performance_ready(config.warmup)
+    if visual.sample_performance(config.warmup)
         && let Some(started) = started
     {
         stages
@@ -1477,7 +1486,7 @@ fn animation_visual_control_rig_time(
     mut stages: ResMut<AnimationVisualStageTiming>,
     executions: Query<&AlsControlRigExecution, With<AlsCharacter>>,
 ) {
-    if visual.performance_ready(config.warmup)
+    if visual.sample_performance(config.warmup)
         && let Ok(execution) = executions.single()
         && execution.executed_steps > 0
     {
@@ -1504,12 +1513,13 @@ fn animation_visual_camera_end(
 
 fn animation_eval_end(
     config: Res<AnimationVisualValidationConfig>,
+    timing: Res<GraphEvaluationTime>,
     mut state: ResMut<AnimationVisualValidationState>,
 ) {
     if let Some(begin) = state.eval_started.take()
-        && state.performance_ready(config.warmup)
+        && state.sample_performance(config.warmup)
     {
-        state.eval_ms.push(begin.elapsed().as_secs_f64() * 1000.0);
+        state.eval_ms.push((timing.elapsed() - begin).as_secs_f64() * 1000.0);
     }
 }
 
@@ -3348,7 +3358,7 @@ fn write_report(
     state: &AnimationVisualValidationState,
     stages: &AnimationVisualStageTiming,
     manual_integration: Option<&ManualIntegrationGateReport>,
-) {
+) -> bool {
     let observed = state
         .pose_samples
         .last()
@@ -3368,11 +3378,7 @@ fn write_report(
         .iter()
         .map(|(name, values)| (name.clone(), stats(values)))
         .collect();
-    let ready = state.pose_samples.len() >= config.min_pose_samples
-        && state.screenshots.len() >= config.capture_count
-        && frame_time.samples >= config.min_pose_samples
-        && animation_eval_time.samples >= config.min_pose_samples
-        && physics_steps_per_render.samples >= config.min_pose_samples;
+    let ready = evidence_capture_complete(config, state, stages);
     let pass = ready
         && missing_bones.is_empty()
         && state.faults.is_empty()
@@ -3618,9 +3624,8 @@ fn write_report(
         thresholds,
     };
     let path = config.directory.join("report.json");
-    if let Ok(serialized) = serde_json::to_vec_pretty(&report) {
-        let _ = fs::write(path, serialized);
-    }
+    serde_json::to_vec_pretty(&report).is_ok_and(|serialized| fs::write(path, serialized).is_ok())
+        && pass
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -3744,15 +3749,25 @@ fn finish_fatal_animation_visual_failure(
 }
 
 fn flush_animation_visual_report(
+    mut commands: Commands,
     config: Res<AnimationVisualValidationConfig>,
     state: Res<AnimationVisualValidationState>,
     stages: Res<AnimationVisualStageTiming>,
     manual_integration: Option<Res<ManualIntegrationGateReport>>,
     mut exit: MessageReader<AppExit>,
 ) {
-    if !exit.is_empty() {
-        exit.clear();
-        write_report(&config, &state, &stages, manual_integration.as_deref());
+    if exit.is_empty() {
+        return;
+    }
+    let requested_success = exit.read().all(|message| !message.is_error());
+    exit.clear();
+    let report_passed = write_report(&config, &state, &stages, manual_integration.as_deref());
+    if requested_success
+        && manual_integration.is_some_and(|report| report.completed)
+        && !report_passed
+    {
+        error!("Animation visual validation failed. See the report in {:?}", config.directory);
+        commands.write_message(AppExit::Error(NonZeroU8::new(95).unwrap()));
     }
 }
 
@@ -4100,14 +4115,10 @@ fn collect_animation_visual_evidence(
                 if cpu_frame_ms > 0.0 {
                     state.cpu_frame_ms.push(cpu_frame_ms);
                 }
+                let physics_steps = stages.physics_steps_since_render as f64;
+                stages.physics_steps_per_render.push(physics_steps);
             }
         }
-    }
-    if performance_ready {
-        let physics_steps_since_render = stages.physics_steps_since_render as f64;
-        stages
-            .physics_steps_per_render
-            .push(physics_steps_since_render);
     }
     let physics_advanced = stages.physics_steps_since_render > 0;
     stages.physics_steps_since_render = 0;
@@ -5013,6 +5024,7 @@ mod tests {
             })
             .collect();
         let mut state = AnimationVisualValidationState {
+            started: Some(Instant::now()),
             frame_ms: vec![12.21],
             eval_ms: vec![2.0],
             pose_samples: vec![snapshot(
@@ -5454,6 +5466,13 @@ mod tests {
             }
             app.world_mut().write_message(exit);
             app.world_mut().run_schedule(Last);
+            let expected_code = if completed { 95 } else { 7 };
+            assert_eq!(
+                app.should_exit(),
+                Some(AppExit::Error(NonZeroU8::new(expected_code).unwrap())),
+                "An incomplete visual report must fail a completed manual gate"
+            );
+            app.world_mut().resource_mut::<Messages<AppExit>>().clear();
             let report: serde_json::Value =
                 serde_json::from_slice(&fs::read(&report_path).unwrap()).unwrap();
             assert_eq!(report["frame_time"]["samples"], samples);
@@ -6901,6 +6920,7 @@ mod tests {
         let mut world = World::new();
         world.init_resource::<ManualPlaygroundStartupReady>();
         world.init_resource::<ManualIntegrationGateReport>();
+        world.init_resource::<GraphEvaluationTime>();
         world.insert_resource(AnimationVisualValidationConfig {
             directory: PathBuf::new(),
             case: "ragdoll".to_owned(),
@@ -6948,11 +6968,20 @@ mod tests {
             max_eval_p95_ms: 1.0,
             max_physics_steps_per_render: 1.0,
         };
-        let visual = AnimationVisualValidationState {
+        let mut visual = AnimationVisualValidationState {
             started: Some(Instant::now()),
             ..default()
         };
         let mut stages = AnimationVisualStageTiming::default();
+        record_stage(
+            &config,
+            &visual,
+            &mut stages,
+            "physics_step",
+            Some(Instant::now()),
+        );
+        assert_eq!(stages.samples["physics_step"].len(), 1);
+        visual.skip_frame_samples = 1;
         record_stage(
             &config,
             &visual,

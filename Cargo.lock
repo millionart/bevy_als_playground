@@ -24,6 +24,8 @@ version = "0.24.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "d3b7f7f85a7e5f68090000ed7622545829afd484d210358702ae4cb97dd0c320"
 dependencies = [
+ "enumn",
+ "serde",
  "uuid",
 ]
 
@@ -569,12 +571,13 @@ dependencies = [
  "bevy_derive",
  "bevy_ecs",
  "bevy_reflect",
+ "serde",
 ]
 
 [[package]]
 name = "bevy_als"
 version = "0.1.0"
-source = "git+https://github.com/millionart/bevy_als.git?rev=a0744c5bc59ad776cedf1bdca93478841f6e11a6#a0744c5bc59ad776cedf1bdca93478841f6e11a6"
+source = "git+https://github.com/millionart/bevy_als.git?rev=82a9c4b0b13fcc08e78ac7fb6d661715909a7187#82a9c4b0b13fcc08e78ac7fb6d661715909a7187"
 dependencies = [
  "avian3d",
  "bevy",
@@ -584,6 +587,7 @@ dependencies = [
  "bevy_control_rig",
  "bevy_gameplay_tag",
  "bevy_gltf",
+ "cc",
  "parry3d-f64",
  "ron 0.10.1",
  "serde",
@@ -655,7 +659,7 @@ dependencies = [
 [[package]]
 name = "bevy_animation_graph"
 version = "0.11.0"
-source = "git+https://github.com/millionart/bevy_animation_graph?rev=f891a83f37ad2c4452691e83eb0882b94d8643b0#f891a83f37ad2c4452691e83eb0882b94d8643b0"
+source = "git+https://github.com/millionart/bevy_animation_graph?rev=0e230a3e7b2e6ae4250db9d4d58347c663af73b2#0e230a3e7b2e6ae4250db9d4d58347c663af73b2"
 dependencies = [
  "avian3d",
  "bevy",
@@ -664,7 +668,6 @@ dependencies = [
  "bevy_animation_graph_proc_macros",
  "indexmap",
  "regex",
- "rmp-serde",
  "ron 0.10.1",
  "serde",
  "thiserror 1.0.69",
@@ -674,7 +677,7 @@ dependencies = [
 [[package]]
 name = "bevy_animation_graph_builtin_nodes"
 version = "0.11.0"
-source = "git+https://github.com/millionart/bevy_animation_graph?rev=f891a83f37ad2c4452691e83eb0882b94d8643b0#f891a83f37ad2c4452691e83eb0882b94d8643b0"
+source = "git+https://github.com/millionart/bevy_animation_graph?rev=0e230a3e7b2e6ae4250db9d4d58347c663af73b2#0e230a3e7b2e6ae4250db9d4d58347c663af73b2"
 dependencies = [
  "avian3d",
  "bevy",
@@ -682,7 +685,6 @@ dependencies = [
  "bevy_animation_graph_proc_macros",
  "indexmap",
  "regex",
- "rmp-serde",
  "ron 0.10.1",
  "serde",
  "thiserror 1.0.69",
@@ -692,15 +694,13 @@ dependencies = [
 [[package]]
 name = "bevy_animation_graph_core"
 version = "0.11.0"
-source = "git+https://github.com/millionart/bevy_animation_graph?rev=f891a83f37ad2c4452691e83eb0882b94d8643b0#f891a83f37ad2c4452691e83eb0882b94d8643b0"
+source = "git+https://github.com/millionart/bevy_animation_graph?rev=0e230a3e7b2e6ae4250db9d4d58347c663af73b2#0e230a3e7b2e6ae4250db9d4d58347c663af73b2"
 dependencies = [
  "avian3d",
  "bevy",
  "bevy_animation_graph_proc_macros",
- "bevy_shape",
  "indexmap",
  "regex",
- "rmp-serde",
  "ron 0.10.1",
  "serde",
  "thiserror 1.0.69",
@@ -710,7 +710,7 @@ dependencies = [
 [[package]]
 name = "bevy_animation_graph_proc_macros"
 version = "0.11.0"
-source = "git+https://github.com/millionart/bevy_animation_graph?rev=f891a83f37ad2c4452691e83eb0882b94d8643b0#f891a83f37ad2c4452691e83eb0882b94d8643b0"
+source = "git+https://github.com/millionart/bevy_animation_graph?rev=0e230a3e7b2e6ae4250db9d4d58347c663af73b2#0e230a3e7b2e6ae4250db9d4d58347c663af73b2"
 dependencies = [
  "quote",
  "syn 2.0.119",
@@ -1005,6 +1005,7 @@ dependencies = [
  "bevy_ui_widgets",
  "bevy_window",
  "bevy_world_serialization",
+ "serde",
  "tracing",
 ]
 
@@ -1360,6 +1361,7 @@ dependencies = [
  "bevy_reflect",
  "derive_more",
  "log",
+ "serde",
  "smol_str",
  "thiserror 2.0.20",
 ]
@@ -2106,6 +2108,7 @@ dependencies = [
  "bevy_window",
  "derive_more",
  "parley",
+ "serde",
  "smallvec",
  "swash",
  "taffy",
@@ -2187,6 +2190,7 @@ dependencies = [
  "bevy_platform",
  "disqualified",
  "indexmap",
+ "serde",
  "thread_local",
 ]
 
@@ -2986,6 +2990,17 @@ name = "encase_derive_impl"
 version = "0.12.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "495d24abe406f090f2ba8fc362ecaa8a001e192522aa75eae7b144163c3235ff"
+dependencies = [
+ "proc-macro2",
+ "quote",
+ "syn 2.0.119",
+]
+
+[[package]]
+name = "enumn"
+version = "0.1.14"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "2f9ed6b3789237c8a0c1c505af1c7eb2c560df6186f01b098c3a1064ea532f38"
 dependencies = [
  "proc-macro2",
  "quote",
@@ -5483,25 +5498,6 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "19b30a45b0cd0bcca8037f3d0dc3421eaf95327a17cad11964fb8179b4fc4832"
 
 [[package]]
-name = "rmp"
-version = "0.8.15"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "4ba8be72d372b2c9b35542551678538b562e7cf86c3315773cae48dfbfe7790c"
-dependencies = [
- "num-traits",
-]
-
-[[package]]
-name = "rmp-serde"
-version = "1.3.1"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "72f81bee8c8ef9b577d1681a70ebbc962c232461e397b22c208c43c04b67a155"
-dependencies = [
- "rmp",
- "serde",
-]
-
-[[package]]
 name = "robust"
 version = "1.2.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -5813,6 +5809,9 @@ name = "smallvec"
 version = "1.15.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "8ed6a63f02c8539c91a8685a86f4099661ba3da017932f6ebbea6de3f0fa7c90"
+dependencies = [
+ "serde",
+]
 
 [[package]]
 name = "smithay-client-toolkit"
